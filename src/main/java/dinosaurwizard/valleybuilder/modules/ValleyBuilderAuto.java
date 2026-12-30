@@ -351,8 +351,8 @@ public class ValleyBuilderAuto extends Module {
 
         BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
 
-        int playerChunkX = mc.player.chunkPosition().x;
-        int playerChunkZ = mc.player.chunkPosition().z;
+        int playerChunkX = mc.player.chunkPosition().x();
+        int playerChunkZ = mc.player.chunkPosition().z();
         int localX = mc.player.getBlockX() & 15;
         int localZ = mc.player.getBlockZ() & 15;
         int minPlayerChunkX = playerChunkX + (localX < 8 ? -1 : 0);
@@ -384,7 +384,7 @@ public class ValleyBuilderAuto extends Module {
                     boolean chunkLoaded = mc.level.getChunkSource().hasChunk(chunkX, chunkZ);
 
                     // Chunk key is a combo of chunk pos and selection index- this allows for multiple selections to use the same chunk
-                    long chunkKey = (ChunkPos.asLong(chunkX, chunkZ) << 16) | selectionIndex;
+                    long chunkKey = (ChunkPos.pack(chunkX, chunkZ) << 16) | selectionIndex;
 
                     ChunkSchematic schematic = loadedSchematics.get(chunkKey);
 
