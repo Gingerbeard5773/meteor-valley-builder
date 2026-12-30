@@ -29,6 +29,7 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -37,7 +38,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
@@ -584,20 +587,33 @@ public class ValleyBuilder extends Module {
     private int getSwapSlot() {
         // First look for an empty slot in our inventory to use
         for (int i = 0; i < 9; i++) {
-            // Slots we are moving items into are locked and cannot be used temporarily
             if (isSlotLocked(i)) continue;
 
-            if (mainInventory.get(i).isEmpty()) {
-                return i;
-            }
+            if (mainInventory.get(i).isEmpty()) return i;
         }
+        // Otherwise swap with an item thats not valuable
+        for (int i = 0; i < 9; ++i) {
+            int j = (mc.player.getInventory().getSelectedSlot() + i) % 9;
+            if (isSlotLocked(j)) continue;
 
-        // Otherwise just use our selected slot
-        int selected = mc.player.getInventory().getSelectedSlot();
-        if (!isSlotLocked(selected)) {
-            return selected;
+            if (isSwappable(mainInventory.get(j))) return j;
         }
         return -1;
+    }
+
+    // Determine if an item can swap out of the hotbar
+    private boolean isSwappable(ItemStack stack) {
+        Item item = stack.getItem();
+        if (item instanceof BlockItem) return true;
+
+        if (stack.isEnchanted()) return false;
+
+        if (item == Items.EXPERIENCE_BOTTLE || item == Items.TOTEM_OF_UNDYING) return false;
+
+        if (item.components().get(DataComponents.FOOD) != null) {
+            return item == Items.ROTTEN_FLESH || item == Items.SPIDER_EYE;
+        }
+        return true;
     }
 
     private boolean isSlotLocked(int slot) {
