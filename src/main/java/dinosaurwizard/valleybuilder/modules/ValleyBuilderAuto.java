@@ -4,6 +4,7 @@
 
 package dinosaurwizard.valleybuilder.modules;
 
+import dinosaurwizard.valleybuilder.utils.BlockPrint;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.pathing.goals.GoalGetToBlock;
@@ -86,10 +87,10 @@ public class ValleyBuilderAuto extends Module {
         .build()
     );
 
-    private final Setting<Pattern> pattern = sgGeneral.add(new EnumSetting.Builder<Pattern>()
+    private final Setting<BlockPrint.Pattern> pattern = sgGeneral.add(new EnumSetting.Builder<BlockPrint.Pattern>()
         .name("pattern")
         .description("The block pattern you want to place.")
-        .defaultValue(Pattern.None)
+        .defaultValue(BlockPrint.Pattern.None)
         .onChanged(value -> recalculate())
         .build()
     );
@@ -426,7 +427,7 @@ public class ValleyBuilderAuto extends Module {
                                         if (ignoreIsolated.get() && isIsolated(blockPos)) continue;
                                         // Place blocks
                                         completed = false;
-                                        blockStates[x][z][y] = getBlockToPlaceAt(blockPos).getDefaultState();
+                                        blockStates[x][z][y] = BlockPrint.getRequiredBlock(blockPos, placeBlocks.get(), pattern.get()).getDefaultState();
                                     } else if (removeSet.contains(blockState.getBlock())) {
                                         // Remove blocks
                                         blockStates[x][z][y] = Blocks.AIR.getDefaultState();
@@ -472,58 +473,6 @@ public class ValleyBuilderAuto extends Module {
             baritone.getPathingBehavior().cancelEverything();
             baritone.getBuilderProcess().build("Valley Builder", composite, origin);
         }
-    }
-
-    // Finds what block valley builder should place at a world block position
-    private Block getBlockToPlaceAt(BlockPos blockPos) {
-        List<Block> blocks = placeBlocks.get();
-        switch (pattern.get()) {
-            // Randomized
-            case Random: {
-                long hash = 0x9E3779B97F4A7C15L;
-                hash ^= blockPos.getX() * 0xBF58476D1CE4E5B9L;
-                hash ^= blockPos.getY() * 0x94D049BB133111EBL;
-                hash ^= blockPos.getZ() * 0xD6E8FEB86659FD93L;
-                hash ^= hash >>> 30;
-                hash *= 0xBF58476D1CE4E5B9L;
-                hash ^= hash >>> 27;
-                hash *= 0x94D049BB133111EBL;
-                hash ^= hash >>> 31;
-                int index = Math.floorMod(hash, blocks.size());
-                return blocks.get(index);
-            }
-            // Diagonal stripes
-            case Diagonal: {
-                int index = Math.floorMod(blockPos.getX() + blockPos.getY() + blockPos.getZ(), blocks.size());
-                return blocks.get(index);
-            }
-            // Straight stripes along the X axis
-            case StripesX: {
-                int index = Math.floorMod(blockPos.getX(), blocks.size());
-                return blocks.get(index);
-            }
-            // Straight stripes along the Z axis
-            case StripesZ: {
-                int index = Math.floorMod(blockPos.getZ(), blocks.size());
-                return blocks.get(index);
-            }
-            // Straight stripes along the Y axis
-            case StripesY: {
-                int index = Math.floorMod(blockPos.getY(), blocks.size());
-                return blocks.get(index);
-            }
-        }
-
-        return blocks.getFirst();
-    }
-
-    public enum Pattern {
-        None,
-        Random,
-        Diagonal,
-        StripesX,
-        StripesZ,
-        StripesY
     }
 
     public enum State {
