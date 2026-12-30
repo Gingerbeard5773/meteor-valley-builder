@@ -7,22 +7,21 @@
 
 package dinosaurwizard.valleybuilder.utils;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.World;
-
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import static meteordevelopment.meteorclient.MeteorClient.mc;
 
@@ -37,42 +36,42 @@ public class BlockPrint {
         this.hit = hit;
     }
 
-    public static boolean isValid(BlockPos.Mutable blockPos, BlockState existing) {
+    public static boolean isValid(BlockPos.MutableBlockPos blockPos, BlockState existing) {
         // Spot must be air or some other replaceable block
-        if (!existing.isReplaceable()) return false;
+        if (!existing.canBeReplaced()) return false;
 
         // Must be within world boundaries
-        if (!World.isValid(blockPos)) return false;
+        if (!Level.isInSpawnableBounds(blockPos)) return false;
 
         return true;
     }
 
-    public static boolean isValid(BlockPos.Mutable blockPos, BlockState existing, BlockState required) {
+    public static boolean isValid(BlockPos.MutableBlockPos blockPos, BlockState existing, BlockState required) {
         // Spot cannot be required blockstate
         if (required.getBlock() == existing.getBlock()) return false;
 
         // Check if legally placeable. For example, if its a torch, it can only be placed onto another block.
-        if (!required.canPlaceAt(mc.world, blockPos)) return false;
+        if (!required.canSurvive(mc.level, blockPos)) return false;
 
         // No intersecting entities at our position
-        if (!mc.world.canPlace(required, blockPos, ShapeContext.absent())) return false;
+        if (!mc.level.isUnobstructed(required, blockPos, CollisionContext.empty())) return false;
 
         return true;
     }
 
     // AIR SHAPE is the shape that air-place utilizes. It is slightly smaller than a normal minecraft block.
-    private static final VoxelShape AIR_SHAPE = VoxelShapes.cuboid(0.01, 0.01, 0.01, 1.0 - 0.01, 1.0 - 0.01, 1.0 - 0.01);
+    private static final VoxelShape AIR_SHAPE = Shapes.box(0.01, 0.01, 0.01, 1.0 - 0.01, 1.0 - 0.01, 1.0 - 0.01);
 
     private static final double[] samples = {1.0 / 6.0, 0.5, 5.0 / 6.0};
 
     // Gets a list of relevant vertices on a block shape's specific face
-    public static Set<Vec3d> getShapeFacePoints(BlockPos blockPos, Direction face) {
-        Set<Vec3d> points = new LinkedHashSet<>();
+    public static Set<Vec3> getShapeFacePoints(BlockPos blockPos, Direction face) {
+        Set<Vec3> points = new LinkedHashSet<>();
 
-        BlockState blockState = mc.world.getBlockState(blockPos);
-        VoxelShape shape = blockState.isReplaceable() ? AIR_SHAPE : blockState.getOutlineShape(mc.world, blockPos);
+        BlockState blockState = mc.level.getBlockState(blockPos);
+        VoxelShape shape = blockState.canBeReplaced() ? AIR_SHAPE : blockState.getShape(mc.level, blockPos);
 
-        for (Box box : shape.getBoundingBoxes()) {
+        for (AABB box : shape.toAabbs()) {
             double minX = box.minX + blockPos.getX();
             double minY = box.minY + blockPos.getY();
             double minZ = box.minZ + blockPos.getZ();
@@ -82,20 +81,20 @@ public class BlockPrint {
 
             for (double u : samples) {
                 for (double v : samples) {
-                    double x  = MathHelper.lerp(u, minX, maxX);
-                    double y  = MathHelper.lerp(u, minY, maxY);
-                    double z  = MathHelper.lerp(u, minZ, maxZ);
-                    double x2 = MathHelper.lerp(v, minX, maxX);
-                    double y2 = MathHelper.lerp(v, minY, maxY);
-                    double z2 = MathHelper.lerp(v, minZ, maxZ);
+                    double x  = Mth.lerp(u, minX, maxX);
+                    double y  = Mth.lerp(u, minY, maxY);
+                    double z  = Mth.lerp(u, minZ, maxZ);
+                    double x2 = Mth.lerp(v, minX, maxX);
+                    double y2 = Mth.lerp(v, minY, maxY);
+                    double z2 = Mth.lerp(v, minZ, maxZ);
 
                     switch (face) {
-                        case DOWN ->  points.add(new Vec3d(x, minY, z2));
-                        case UP ->    points.add(new Vec3d(x, maxY, z2));
-                        case NORTH -> points.add(new Vec3d(x, y2, minZ));
-                        case SOUTH -> points.add(new Vec3d(x, y2, maxZ));
-                        case WEST ->  points.add(new Vec3d(minX, y, z2));
-                        case EAST ->  points.add(new Vec3d(maxX, y, z2));
+                        case DOWN ->  points.add(new Vec3(x, minY, z2));
+                        case UP ->    points.add(new Vec3(x, maxY, z2));
+                        case NORTH -> points.add(new Vec3(x, y2, minZ));
+                        case SOUTH -> points.add(new Vec3(x, y2, maxZ));
+                        case WEST ->  points.add(new Vec3(minX, y, z2));
+                        case EAST ->  points.add(new Vec3(maxX, y, z2));
                     }
                 }
             }

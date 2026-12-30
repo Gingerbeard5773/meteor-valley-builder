@@ -27,25 +27,24 @@ import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScreenHandlerSlotUpdateS2CPacket;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.world.RaycastContext;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -377,10 +376,10 @@ public class ValleyBuilder extends Module {
         // Find print locations
         int px = mc.player.getBlockX(), py = mc.player.getBlockY(), pz = mc.player.getBlockZ();
         int radius = (int) Math.ceil(placeRange.get());
-        int minY = Math.max(mc.world.getBottomY(), py - radius);
-        int maxY = Math.min(mc.world.getTopYInclusive(), py + radius);
+        int minY = Math.max(mc.level.getMinY(), py - radius);
+        int maxY = Math.min(mc.level.getMaxY(), py + radius);
 
-        BlockPos.Mutable blockPos = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
         for (int x = px - radius; x <= px + radius; x++) {
             for (int z = pz - radius; z <= pz + radius; z++) {
                 for (int y = minY; y <= maxY; y++) {
@@ -388,21 +387,21 @@ public class ValleyBuilder extends Module {
                     if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
 
                     blockPos.set(x, y, z);
-                    BlockState existing = mc.world.getBlockState(blockPos);
+                    BlockState existing = mc.level.getBlockState(blockPos);
 
                     if (!BlockPrint.isValid(blockPos, existing)) continue;
 
                     // Must have an adjacent block
                     if (!hasBlockToPlaceOn(blockPos)) continue;
 
-                    BlockState required = BlockPrint.getRequiredBlock(blockPos, blocks, pattern.get()).getDefaultState();
+                    BlockState required = BlockPrint.getRequiredBlock(blockPos, blocks, pattern.get()).defaultBlockState();
 
                     if (!BlockPrint.isValid(blockPos, existing, required)) continue;
 
                     // Don't place in a position we already attempted
                     if (cachedPositions.contains(blockPos)) continue;
 
-                    BlockPos immutable = blockPos.toImmutable();
+                    BlockPos immutable = blockPos.immutable();
                     BlockHitResult hit = getBestPlaceHit(immutable);
                     if (hit == null) continue;
 
@@ -421,7 +420,7 @@ public class ValleyBuilder extends Module {
         // We simulate an entire inventory due to desynchronization with rotations
         mainInventory.clear();
         for (int i = 0; i <= SlotUtils.MAIN_END; i++) {
-            mainInventory.add(mc.player.getInventory().getStack(i).copy());
+            mainInventory.add(mc.player.getInventory().getItem(i).copy());
         }
 
         // Place blocks!
@@ -460,7 +459,7 @@ public class ValleyBuilder extends Module {
                 }
 
                 // Simulate count decrement for our simulated inventory
-                inventoryStack.decrementUnlessCreative(1, mc.player);
+                inventoryStack.consume(1, mc.player);
             }
 
             if (!autoSwitch.get() && mc.player.getInventory().getSelectedSlot() != hotbarSlot) continue;
@@ -494,7 +493,7 @@ public class ValleyBuilder extends Module {
             if (mc.player.isUsingItem()) return true;
         }
 
-        if (pauseOnMine.get() && mc.interactionManager.isBreakingBlock()) return true;
+        if (pauseOnMine.get() && mc.gameMode.isDestroying()) return true;
 
         if (pauseOnKillAura.get() && Modules.get().get(KillAura.class).attacking) return true;
 
@@ -538,33 +537,33 @@ public class ValleyBuilder extends Module {
     private void onPacketReceive(PacketEvent.Receive event)  {
         // Cancel incoming packets that cause misplaces
         // Misplaces are caused when the server resyncs the player but the player already changed their slots again
-        if (event.packet instanceof ScreenHandlerSlotUpdateS2CPacket packet) {
-            ScreenHandler handler = mc.player.currentScreenHandler;
-            if (packet.getSyncId() != handler.syncId) return;
+        if (event.packet instanceof ClientboundContainerSetSlotPacket packet) {
+            AbstractContainerMenu handler = mc.player.containerMenu;
+            if (packet.getContainerId() != handler.containerId) return;
 
             int packetSlot = packet.getSlot();
             if (packetSlot < 0 || packetSlot >= handler.slots.size()) return;
 
             Slot screenSlot = handler.getSlot(packetSlot);
-            if (screenSlot.inventory != mc.player.getInventory()) return;
+            if (screenSlot.container != mc.player.getInventory()) return;
 
-            int slot = screenSlot.getIndex();
+            int slot = screenSlot.getContainerSlot();
             if (slot < 0 || slot >= printSlots.size()) return;
 
             if (printSlots.get(slot).isCancelSync()) {
                 event.cancel();
             }
-        } else if (event.packet instanceof InventoryS2CPacket packet) {
-            ScreenHandler handler = mc.player.currentScreenHandler;
-            if (packet.syncId() != handler.syncId) return;
+        } else if (event.packet instanceof ClientboundContainerSetContentPacket packet) {
+            AbstractContainerMenu handler = mc.player.containerMenu;
+            if (packet.containerId() != handler.containerId) return;
 
-            List<ItemStack> contents = packet.contents();
+            List<ItemStack> contents = packet.items();
             for (PrintSlot printSlot : printSlots) {
                 if (!printSlot.isCancelSync()) continue;
 
-                int slot = handler.getSlotIndex(mc.player.getInventory(), printSlot.slot).orElse(-1);
+                int slot = handler.findSlot(mc.player.getInventory(), printSlot.slot).orElse(-1);
                 if (slot >= 0 && slot < contents.size()) {
-                    contents.set(slot, mc.player.getInventory().getStack(printSlot.slot).copy());
+                    contents.set(slot, mc.player.getInventory().getItem(printSlot.slot).copy());
                 }
             }
         }
@@ -621,8 +620,8 @@ public class ValleyBuilder extends Module {
 
     private boolean isPlayerMoving() {
         // Grim requirements
-        PlayerInput input = mc.player.input.playerInput;
-        return input.forward() || input.backward() || input.left() || input.right() || input.jump() || mc.player.isSprinting() || mc.player.isSneaking();
+        Input input = mc.player.input.keyPresses;
+        return input.forward() || input.backward() || input.left() || input.right() || input.jump() || mc.player.isSprinting() || mc.player.isShiftKeyDown();
     }
 
 
@@ -631,13 +630,13 @@ public class ValleyBuilder extends Module {
     // Gives the best possible hit result using relevant requirements
     private BlockHitResult getBestPlaceHit(BlockPos blockPos) {
         for (Direction direction : Direction.values()) {
-            BlockPos adjacent = blockPos.offset(direction);
+            BlockPos adjacent = blockPos.relative(direction);
             Direction opposite = direction.getOpposite();
 
             // Check spots on other blocks to place onto
-            if (!mc.world.getBlockState(adjacent).isReplaceable()) {
-                Set<Vec3d> points = BlockPrint.getShapeFacePoints(adjacent, opposite);
-                for (Vec3d point : points) {
+            if (!mc.level.getBlockState(adjacent).canBeReplaced()) {
+                Set<Vec3> points = BlockPrint.getShapeFacePoints(adjacent, opposite);
+                for (Vec3 point : points) {
                     if (!isPointValid(point, adjacent, opposite)) continue;
 
                     BlockHitResult placeHit = new BlockHitResult(point, opposite, adjacent, false);
@@ -648,8 +647,8 @@ public class ValleyBuilder extends Module {
             // If we couldn't find an adjacent block to place onto, check points on our own block position
             // Only for air placement
             if (airPlace.get()) {
-                Set<Vec3d> points = BlockPrint.getShapeFacePoints(blockPos, direction);
-                for (Vec3d point : points) {
+                Set<Vec3> points = BlockPrint.getShapeFacePoints(blockPos, direction);
+                for (Vec3 point : points) {
                     if (!isPointValid(point, blockPos, direction)) continue;
 
                     BlockHitResult placeHit = new BlockHitResult(point, direction, blockPos, false);
@@ -664,12 +663,12 @@ public class ValleyBuilder extends Module {
 
     // Checks if a block-face is uncovered by our specified blocks
     private boolean hasBlockToPlaceOn(BlockPos blockPos) {
-        BlockPos.Mutable adjacent = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos adjacent = new BlockPos.MutableBlockPos();
         for (Direction direction : Direction.values()) {
-            adjacent.set(blockPos.offset(direction));
+            adjacent.set(blockPos.relative(direction));
 
-            BlockState blockState = mc.world.getBlockState(adjacent);
-            if (blockState.isReplaceable()) continue;
+            BlockState blockState = mc.level.getBlockState(adjacent);
+            if (blockState.canBeReplaced()) continue;
 
             Block block = blockState.getBlock();
 
@@ -680,10 +679,10 @@ public class ValleyBuilder extends Module {
         return false;
     }
 
-    private boolean isPointValid(Vec3d point, BlockPos adjacent, Direction direction) {
+    private boolean isPointValid(Vec3 point, BlockPos adjacent, Direction direction) {
         // Place point must be within range
         double range = placeRange.get();
-        if (mc.player.getEyePos().squaredDistanceTo(point) > range * range) return false;
+        if (mc.player.getEyePosition().distanceToSqr(point) > range * range) return false;
 
         // Must be visible if applicable
         if (!wallPlace.get() && !isPointVisible(point, adjacent, direction)) return false;
@@ -692,17 +691,17 @@ public class ValleyBuilder extends Module {
     }
 
     // Determines if a player can see a point on a block's face
-    private boolean isPointVisible(Vec3d point, BlockPos blockPos, Direction direction) {
-        RaycastContext context = new RaycastContext(mc.player.getEyePos(), point, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player);
-        BlockHitResult ray = mc.world.raycast(context);
+    private boolean isPointVisible(Vec3 point, BlockPos blockPos, Direction direction) {
+        ClipContext context = new ClipContext(mc.player.getEyePosition(), point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player);
+        BlockHitResult ray = mc.level.clip(context);
 
-        return ray.getType() == HitResult.Type.MISS || (ray.getBlockPos().equals(blockPos) && ray.getSide() == direction);
+        return ray.getType() == HitResult.Type.MISS || (ray.getBlockPos().equals(blockPos) && ray.getDirection() == direction);
     }
 
     // Custom placement that is far better than meteor's standard
     private void place(BlockPrint blockPrint, int inventorySlot, int hotbarSlot) {
         if (rotate.get()) {
-            Vec3d rotatePos = blockPrint.hit.getPos();
+            Vec3 rotatePos = blockPrint.hit.getLocation();
             Rotations.rotate(Rotations.getYaw(rotatePos), Rotations.getPitch(rotatePos), () -> {
                 interactPlace(blockPrint, inventorySlot, hotbarSlot);
             });
@@ -713,13 +712,13 @@ public class ValleyBuilder extends Module {
 
     private void interactPlace(BlockPrint blockPrint, int inventorySlot, int hotbarSlot) {
         // Send our inputs with sneaking injected
-        boolean isSneaking = mc.player.isSneaking();
-        PlayerInput old = mc.player.input.playerInput;
+        boolean isSneaking = mc.player.isShiftKeyDown();
+        Input old = mc.player.input.keyPresses;
         if (sneakPlace.get() && !isSneaking) {
-            PlayerInput sneak = new PlayerInput(old.forward(), old.backward(), old.left(), old.right(), old.jump(), true, old.sprint());
-            mc.player.input.playerInput = sneak;
-            mc.getNetworkHandler().sendPacket(new PlayerInputC2SPacket(sneak));
-            mc.player.setSneaking(true);
+            Input sneak = new Input(old.forward(), old.backward(), old.left(), old.right(), old.jump(), true, old.sprint());
+            mc.player.input.keyPresses = sneak;
+            mc.getConnection().send(new ServerboundPlayerInputPacket(sneak));
+            mc.player.setShiftKeyDown(true);
         }
 
         if (autoSwitch.get()) {
@@ -730,18 +729,18 @@ public class ValleyBuilder extends Module {
             InvUtils.swap(hotbarSlot, swapBack.get());
         }
 
-        if (mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, blockPrint.hit).isAccepted()) {
-            if (swing.get()) mc.player.swingHand(Hand.MAIN_HAND);
-            else mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(Hand.MAIN_HAND));
+        if (mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, blockPrint.hit).consumesAction()) {
+            if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+            else mc.getConnection().send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
         }
 
         if (autoSwitch.get() && swapBack.get()) InvUtils.swapBack();
 
         // Go back to our old inputs
         if (sneakPlace.get() && !isSneaking) {
-            mc.player.input.playerInput = old;
-            mc.getNetworkHandler().sendPacket(new PlayerInputC2SPacket(old));
-            mc.player.setSneaking(isSneaking);
+            mc.player.input.keyPresses = old;
+            mc.getConnection().send(new ServerboundPlayerInputPacket(old));
+            mc.player.setShiftKeyDown(isSneaking);
         }
 
         if (render.get()) {
@@ -762,8 +761,8 @@ public class ValleyBuilder extends Module {
         int end = allowInventory.get() ? SlotUtils.MAIN_END : SlotUtils.HOTBAR_END;
         for (Block block : placeBlocks.get() ) {
             for (int i = 0; i <= end; i++) {
-                ItemStack stack = mc.player.getInventory().getStack(i);
-                if (block != Block.getBlockFromItem(stack.getItem())) continue;
+                ItemStack stack = mc.player.getInventory().getItem(i);
+                if (block != Block.byItem(stack.getItem())) continue;
 
                 blocks.add(block);
                 break;
@@ -849,7 +848,7 @@ public class ValleyBuilder extends Module {
     private static double distanceToPlayer(BlockPos pos) {
         if (MeteorClient.mc.player == null) return 0;
 
-        return MeteorClient.mc.player.getEntityPos().squaredDistanceTo(pos.toCenterPos());
+        return MeteorClient.mc.player.position().distanceToSqr(pos.getCenter());
     }
 
     private static final Comparator<BlockPrint> hotbarAlgorithm = (a, b) -> {
