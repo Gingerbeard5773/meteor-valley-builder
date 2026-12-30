@@ -22,6 +22,7 @@ import meteordevelopment.meteorclient.systems.modules.player.AutoGap;
 import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.meteorclient.utils.player.SlotUtils;
+import meteordevelopment.meteorclient.utils.player.SwingMode;
 import meteordevelopment.meteorclient.utils.world.TickRate;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
@@ -32,7 +33,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -366,6 +366,12 @@ public class ValleyBuilder extends Module {
             cacheTimer = 0;
         }
 
+        if (pendingInventorySlot != -1 && pendingHotbarSlot != -1) {
+            InvUtils.quickSwap().fromId(pendingHotbarSlot).to(pendingInventorySlot);
+            pendingInventorySlot = -1;
+            pendingHotbarSlot = -1;
+        }
+
         // Delay
         if (placeTimer++ < placeDelay.get()) return;
 
@@ -474,16 +480,6 @@ public class ValleyBuilder extends Module {
 
         blockPrints.clear();
         placeTimer = 0;
-    }
-
-    // Post rotations
-    @EventHandler(priority = EventPriority.LOW)
-    private void onSendMovementPacketsPost(SendMovementPacketsEvent.Post event) {
-        if (pendingInventorySlot != -1 && pendingHotbarSlot != -1) {
-            InvUtils.quickSwap().fromId(pendingHotbarSlot).to(pendingInventorySlot);
-            pendingInventorySlot = -1;
-            pendingHotbarSlot = -1;
-        }
     }
 
     private boolean shouldPause() {
@@ -703,7 +699,9 @@ public class ValleyBuilder extends Module {
         if (rotate.get()) {
             Vec3 rotatePos = blockPrint.hit.getLocation();
             Rotations.rotate(Rotations.getYaw(rotatePos), Rotations.getPitch(rotatePos), () -> {
-                interactPlace(blockPrint, inventorySlot, hotbarSlot);
+                if (isPointValid(rotatePos, blockPrint.hit.getBlockPos(), blockPrint.hit.getDirection())) {
+                    interactPlace(blockPrint, inventorySlot, hotbarSlot);
+                }
             });
         } else {
             interactPlace(blockPrint, inventorySlot, hotbarSlot);
@@ -730,8 +728,7 @@ public class ValleyBuilder extends Module {
         }
 
         if (mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, blockPrint.hit).consumesAction()) {
-            if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
-            else mc.getConnection().send(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+            SwingMode.of(swing.get()).interactSwing(InteractionHand.MAIN_HAND);
         }
 
         if (autoSwitch.get() && swapBack.get()) InvUtils.swapBack();
