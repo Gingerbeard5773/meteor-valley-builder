@@ -543,7 +543,7 @@ public class ValleyBuilderAuto extends Module {
             return;
         }
 
-        Vec3 center = resupplyPosition.get().getCenter();
+        Vec3 center = Vec3.atCenterOf(resupplyPosition.get());
         if (mc.player.getEyePosition().distanceTo(center) > mc.player.blockInteractionRange()) {
             error("Failed to reach resupply position.");
             toggle();
@@ -562,7 +562,7 @@ public class ValleyBuilderAuto extends Module {
     // Move an item out of a container. Returns true if it moved/can move an item
     private boolean moveItemsOutOfContainer() {
         // Inventory screen hasn't appeared yet
-        if (!(mc.screen instanceof AbstractContainerScreen<?>)) return false;
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?>)) return false;
 
         // Our own inventory is full
         if (mc.player.getInventory().getFreeSlot() == -1) return false;

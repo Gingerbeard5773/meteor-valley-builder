@@ -848,7 +848,7 @@ public class ValleyBuilder extends Module {
     private static double distanceToPlayer(BlockPos pos) {
         if (MeteorClient.mc.player == null) return 0;
 
-        return MeteorClient.mc.player.position().distanceToSqr(pos.getCenter());
+        return MeteorClient.mc.player.position().distanceToSqr(Vec3.atCenterOf(pos));
     }
 
     private static final Comparator<BlockPrint> hotbarAlgorithm = (a, b) -> {

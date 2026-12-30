@@ -1,6 +1,6 @@
 {
   "tags": ["Building", "World", "Automation"],
-  "supported_versions": ["26.1.2"],
+  "supported_versions": ["26.2"],
   "feature_directories": {
     "commands": [],
     "modules": ["modules"],
